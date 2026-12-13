@@ -1,8 +1,20 @@
 import json
+import os
+import time
 from functools import wraps
 from http.server import BaseHTTPRequestHandler
 from src.utils.auth import decode_token
 from src.database import get_db
+
+MAX_BODY_BYTES = int(os.environ.get('MAX_BODY_BYTES', 2 * 1024 * 1024))
+ALLOWED_ORIGINS = {
+    origin.strip().rstrip('/')
+    for origin in os.environ.get(
+        'CORS_ORIGINS',
+        'http://localhost:5050,http://127.0.0.1:5050,null'
+    ).split(',')
+    if origin.strip()
+}
 
 class JSONHTTPRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -13,20 +25,28 @@ class JSONHTTPRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', len(body))
-        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+        origin = self.headers.get('Origin')
+        if origin and origin.rstrip('/') in ALLOWED_ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', origin)
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(body)
 
     def set_cors(self):
         origin = self.headers.get('Origin')
-        if not origin or origin == 'null' or origin.startswith('http://localhost') or origin.startswith('http://127.0.0.1') or origin.startswith('file://'):
-            self.send_header('Access-Control-Allow-Origin', origin or '*')
-        else:
-            self.send_header('Access-Control-Allow-Origin', 'null')
+        if origin and origin.rstrip('/') in ALLOWED_ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', origin)
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Cache-Control', 'no-store')
 
     def send_error_json(self, msg, status=400):
         self.send_json({'error': msg}, status)
@@ -37,7 +57,13 @@ class JSONHTTPRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def get_body(self):
-        length = int(self.headers.get('Content-Length', 0))
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            length = 0
+        if length > MAX_BODY_BYTES:
+            self.send_error_json('Request body too large', 413)
+            return None
         ctype = self.headers.get('Content-Type', '')
         if length and 'application/json' in ctype:
             try:

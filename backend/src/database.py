@@ -132,12 +132,13 @@ def init_db():
     if count == 0:
         now = datetime.utcnow().isoformat()
         admin_email = os.environ.get('ADMIN_EMAIL', 'admin@localhost.com')
-        import secrets
         admin_pass = os.environ.get('ADMIN_PASSWORD')
         if not admin_pass:
-            admin_pass = secrets.token_urlsafe(12)
-            print(f"\\n⚠️  WARNING: No ADMIN_PASSWORD provided in .env!")
-            print(f"🔒 Generated secure default password: {admin_pass}\\n")
+            conn.close()
+            raise RuntimeError("ADMIN_PASSWORD is required on first startup.")
+        if len(admin_pass) < 12:
+            conn.close()
+            raise RuntimeError("ADMIN_PASSWORD must contain at least 12 characters.")
             
         admin_name = os.environ.get('ADMIN_NAME', 'System Admin')
         

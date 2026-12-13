@@ -22,6 +22,7 @@ def _can_access_lead(req, user, lid):
     return True
 
 UPLOADS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'uploads')
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 def get_documents(req, lid):
     user = req.require_auth()
@@ -50,9 +51,11 @@ def upload_document(req, lid, body):
     raw_data = body['file_data']
     try:
         header, encoded = raw_data.split(",", 1)
-        file_bytes = base64.b64decode(encoded)
+        file_bytes = base64.b64decode(encoded, validate=True)
     except Exception:
         return req.send_error_json("Invalid base64 payload")
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        return req.send_error_json("File exceeds 10 MB limit")
 
     original_name = body['original_name']
     
@@ -64,11 +67,22 @@ def upload_document(req, lid, body):
     if ext not in ['.pdf', '.png', '.jpg', '.jpeg', '.docx']:
         return req.send_error_json("Invalid or unsupported file extension. Allowed: pdf, png, jpg, jpeg, docx")
 
+    signatures = {
+        '.pdf': (file_bytes.startswith(b'%PDF-'), 'PDF'),
+        '.png': (file_bytes.startswith(b'\x89PNG\r\n\x1a\n'), 'PNG'),
+        '.jpg': (file_bytes.startswith(b'\xff\xd8\xff'), 'JPEG'),
+        '.jpeg': (file_bytes.startswith(b'\xff\xd8\xff'), 'JPEG'),
+        '.docx': (file_bytes.startswith(b'PK\x03\x04'), 'DOCX'),
+    }
+    if not file_bytes or not signatures[ext][0]:
+        return req.send_error_json("File content does not match the declared type")
+
     doc_id = str(uuid.uuid4())
     filename = f"{doc_id}{ext}"
     filepath = os.path.join(UPLOADS_DIR, filename)
 
     try:
+        os.makedirs(UPLOADS_DIR, exist_ok=True)
         with open(filepath, 'wb') as f:
             f.write(file_bytes)
     except Exception as e:

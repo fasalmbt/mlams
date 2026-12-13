@@ -143,19 +143,27 @@ The SQLite database (`backend/mlams.db`) contains:
 
 ## ⚙️ Configuration
 
-Copy `.env.example` to `.env` before running the system to configure:
+Copy `.env.example` to `.env` before running the system and configure:
 - `PORT` (default: 5050)
 - `HOST` (default: 0.0.0.0)
-- `JWT_SECRET` (auto-generated if not set)
+- `JWT_SECRET` (required; at least 32 characters)
+- `JWT_EXPIRY_HOURS` (1-24; default: 8)
 - `ADMIN_EMAIL`
-- `ADMIN_PASSWORD`
+- `ADMIN_PASSWORD` (required on first startup; at least 12 characters)
 - `ADMIN_NAME`
+- `CORS_ORIGINS` (comma-separated allowed browser origins)
+- `MAX_BODY_BYTES` (default: 2097152)
 
 ---
 
 ## 🔒 Security Notes
 
-- JWT tokens expire after **24 hours**
+- JWT tokens expire after **8 hours** by default
+- JWT signing secrets and initial admin credentials are required at startup
+- Login attempts are temporarily locked after repeated failures
+- CORS is allowlist-based, and API responses include browser security headers
+- JSON and uploaded-document sizes are limited
+- Uploaded files must match allowed PDF, image, or DOCX signatures
 - Passwords are securely hashed with a random salt using Python's built-in `pbkdf2_hmac`
 - Every API endpoint enforces role-based access
 - All status transitions are logged with user ID + timestamp
